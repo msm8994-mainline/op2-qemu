@@ -6,14 +6,20 @@
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 QEMU=${QEMU:-$TOP/src/qemu/build/qemu-system-aarch64}
 RUNDIR=${RUNDIR:-$TOP/images}
-EMMC=${EMMC:-$TOP/images/emmc.img}
+# images/emmc.img is the pristine image (read only); runs write to a qcow2
+# overlay on it (EMMC=... picks another image, raw or qcow2)
+EMMC=${EMMC:-$TOP/images/emmc-main.qcow2}
+case "$EMMC" in *.qcow2) FMT=qcow2 ;; *) FMT=raw ;; esac
 cd "$RUNDIR" || exit 1
 [ -d pmic ] || ln -s "$TOP/images/pmic" pmic
-rm -f uart.log qemu.log
+rm -f uart.log qemu.log serial.sock qmp.sock
+# KERNEL=boot.img boots that instead of the eMMC's boot partition
+[ -n "$KERNEL" ] && QEMU_EXTRA="-kernel $KERNEL $QEMU_EXTRA"
 # QEMU option values escape commas by doubling them
 CMDLINE=$(printf '%s' "earlyprintk=msm_hsl_uart,0xf991e000 console=ttyHSL0,115200,n8 $APPEND" | sed 's/,/,,/g')
 exec timeout "${1:-60}" "$QEMU" \
     -M "oneplus2,cmdline=$CMDLINE" \
-    -drive if=sd,format=raw,file="$EMMC" \
-    -display none -serial file:uart.log -monitor none -qmp unix:qmp.sock,server=on,wait=off \
-    -d guest_errors,unimp -D qemu.log $QEMU_EXTRA
+    -drive if=sd,format=$FMT,file="$EMMC" \
+    -display none -chardev socket,id=ser0,path=serial.sock,server=on,wait=off,logfile=uart.log \
+    -serial chardev:ser0 -monitor none -qmp unix:qmp.sock,server=on,wait=off \
+    -d ${QEMU_LOG:-guest_errors} -D qemu.log $QEMU_EXTRA
