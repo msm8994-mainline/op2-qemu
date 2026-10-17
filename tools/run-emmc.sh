@@ -2,7 +2,7 @@
 # Boot from images/emmc.img the way the phone does (boot.img from the eMMC's
 # boot partition), serial console on uart.log.
 # Usage: tools/run-emmc.sh [seconds]   (QEMU, RUNDIR, APPEND, QEMU_EXTRA as
-# for run-dev.sh; EMMC=path picks another image)
+# for run-dev.sh; EMMC=path picks another image, ADB_PORT=n bridges adb)
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 QEMU=${QEMU:-$TOP/src/qemu/build/qemu-system-aarch64}
 RUNDIR=${RUNDIR:-$TOP/images}
@@ -15,6 +15,9 @@ cd "$RUNDIR" || exit 1
 rm -f uart.log qemu.log serial.sock qmp.sock
 # KERNEL=boot.img boots that instead of the eMMC's boot partition
 [ -n "$KERNEL" ] && QEMU_EXTRA="-kernel $KERNEL $QEMU_EXTRA"
+# ADB_PORT=n bridges the phone's USB adb interface to 127.0.0.1:n
+# ("adb connect 127.0.0.1:n"; see docs/usb.md)
+[ -n "$ADB_PORT" ] && QEMU_EXTRA="-chardev socket,id=adb,host=127.0.0.1,port=$ADB_PORT,server=on,wait=off,nodelay=on -global msm-dwc3.adb=adb $QEMU_EXTRA"
 # QEMU option values escape commas by doubling them
 CMDLINE=$(printf '%s' "earlyprintk=msm_hsl_uart,0xf991e000 console=ttyHSL0,115200,n8 $APPEND" | sed 's/,/,,/g')
 exec timeout "${1:-60}" "$QEMU" \
