@@ -1,0 +1,5 @@
+# run directory: images built or dumped locally
+images/*
+!images/pmic/
+# per-agent worktrees and run dirs
+wt/
