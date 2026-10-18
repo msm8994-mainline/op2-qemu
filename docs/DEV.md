@@ -20,6 +20,8 @@ an emulated core, QDSP6 in a second qemu-system-hexagon process).
     `msm_qtimer.c`, `msm_uartdm14.c`, `msm_dwc3.c` + `msm_usb_phy.c` USB
     (DWC3 controller, PHYs, a built-in host bridging adb to TCP: see
     `docs/usb.md`).
+  - The Adreno 430 GPU and its SMMU (`msm_adreno4xx*.c`, `msm_smmu.c`) are
+    on the `gpu` branch: see `docs/gpu.md`.
   - Unmodelled peripheral space 0xf8000000-0xffffffff is an unimp device:
     `-d unimp` logs every access (offset relative to 0xf8000000).
 - `images/` — run directory: `boot-stock.img` (stock OxygenOS boot.img),
