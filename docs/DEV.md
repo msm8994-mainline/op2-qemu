@@ -27,9 +27,26 @@ an emulated core, QDSP6 in a second qemu-system-hexagon process).
 - `tools/run-dev.sh [boot.img] [seconds]` — boots with the serial console
   (earlyprintk + ttyHSL0) to `images/uart.log`, QEMU log to `images/qemu.log`.
   `QEMU_EXTRA`, `APPEND` env vars add options.
-- `tools/run-emmc.sh` boots from the eMMC; `ADB_PORT=6555` bridges adb
-  (`adb connect 127.0.0.1:6555`), `tools/op2_adb_authorize.sh` turns on USB
-  debugging and authorizes the host key in an overlay (`docs/usb.md`).
+- `images/emmc.img` — the eMMC, built by `tools/op2_mkemmc.py --ota <zip>
+  [--efs <dir with modemst1/2, fsg, fsc dumps>] [--part LOGO=<LOGO.img>]`.
+  It is the pristine, read-only base: every run writes to a qcow2 overlay
+  (`qemu-img create -f qcow2 -b emmc.img -F raw x.qcow2`); the default one
+  is `images/emmc-main.qcow2`.  The OTA has no splash (LOGO partition): the
+  phone's own LOGO dump gives LK its boot logo.
+- `tools/run-emmc.sh [seconds]` boots from the eMMC:
+  - `BOOTLOADER=lk` runs the eMMC's real aboot (LK) as SBL1 would; the
+    default (`none`) does LK's hand-off of boot.img in the machine.
+  - `ADB_PORT=6555` bridges adb (`adb connect 127.0.0.1:6555`);
+    `tools/op2_adb_authorize.sh <overlay>` turns USB debugging on and
+    authorizes the host key, as the phone's settings would (`docs/usb.md`).
+  - `KERNEL=images/boot-debug.img` boots a development boot image whose
+    ramdisk has `ro.debuggable=1`: init then runs a shell on the serial
+    console, which `tools/sh.py 'command'` drives.
+  - `EMMC`, `RUNDIR`, `QEMU`, `QEMU_LOG` (`-d` items, e.g. `unimp`),
+    `QEMU_EXTRA` as for run-dev.sh.  `qmp.sock` in the run dir takes QMP
+    (`tools/qmon.py <sock> 'screendump x.ppm'`, `tools/touch.py`).
+- Keys: PgUp/PgDn volume, F12/End power, Esc back, F1 recents, Home home;
+  the mouse is the touchscreen.
 
 ## Ground truth sources (read-only; never write to the phone)
 
