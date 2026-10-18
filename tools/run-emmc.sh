@@ -13,6 +13,8 @@ case "$EMMC" in *.qcow2) FMT=qcow2 ;; *) FMT=raw ;; esac
 cd "$RUNDIR" || exit 1
 [ -d pmic ] || ln -s "$TOP/images/pmic" pmic
 rm -f uart.log qemu.log serial.sock qmp.sock
+# BOOTLOADER=lk runs the eMMC's aboot (LK) as on the phone (default: none,
+# the machine does LK's hand-off itself)
 # KERNEL=boot.img boots that instead of the eMMC's boot partition
 [ -n "$KERNEL" ] && QEMU_EXTRA="-kernel $KERNEL $QEMU_EXTRA"
 # ADB_PORT=n bridges the phone's USB adb interface to 127.0.0.1:n
@@ -21,7 +23,7 @@ rm -f uart.log qemu.log serial.sock qmp.sock
 # QEMU option values escape commas by doubling them
 CMDLINE=$(printf '%s' "earlyprintk=msm_hsl_uart,0xf991e000 console=ttyHSL0,115200,n8 $APPEND" | sed 's/,/,,/g')
 exec timeout "${1:-60}" "$QEMU" \
-    -M "oneplus2,cmdline=$CMDLINE" \
+    -M "oneplus2,bootloader=${BOOTLOADER:-none},cmdline=$CMDLINE" \
     -drive if=sd,format=$FMT,file="$EMMC" \
     -display none -chardev socket,id=ser0,path=serial.sock,server=on,wait=off,logfile=uart.log \
     -serial chardev:ser0 -monitor none -qmp unix:qmp.sock,server=on,wait=off \
