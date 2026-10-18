@@ -7,7 +7,7 @@ Everything runs in software on the host, so it is slow: the UI is sluggish
 enough for "isn't responding" dialogs, and the 3D test app below runs at
 2-5 fps.
 
-The QEMU side is on the `gpu` branch (`wt/gpu`):
+The QEMU side (`src/qemu/hw/arm/oneplus2`, developed on the `gpu` branch):
 
 - `msm_adreno4xx.c`: registers (RBBM, CP, VBIF), the command processor in
   its own thread (type 0/3 packets, indirect buffers, CP_SET_DRAW_STATE,
@@ -22,11 +22,10 @@ The QEMU side is on the `gpu` branch (`wt/gpu`):
 
 ## Running
 
-Boot as usual (`tools/run-emmc.sh`) with the `gpu` build; adb is the easy
-way in:
+Boot as usual (`tools/run-emmc.sh`); adb is the easy way in:
 
 ```bash
-QEMU=wt/gpu/build/qemu-system-aarch64 ADB_PORT=6555 tools/run-emmc.sh 3600
+ADB_PORT=6555 tools/run-emmc.sh 3600
 ```
 
 The first boot on a fresh overlay optimizes the apps ("Android is
@@ -103,6 +102,9 @@ From traces of the blob (Mesa's a4xx.xml is the reference for the rest):
 - The cat5 shadow flag is bit 50; every sampler carries LEQUAL.
 
 ## Not done
+
+- Intermittently (seen in 1 of 5 boots) the UI's text renders with rows
+  missing from the glyphs; not yet tracked down.
 
 - Speed: no caching of shaded vertices, no JIT; the interpreter dominates.
 - Binning: visibility streams are not produced; draws run in every bin.
