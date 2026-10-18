@@ -43,7 +43,8 @@ partition into the qcow2 overlay (tens of GiB): keep an eye on its size.
 ## Tests (`tools/gputest`)
 
 - `gltest.c`: GLES 2 in a pbuffer, checked with glReadPixels: clear, a
-  colour-interpolated triangle, a blended texture, depth test.  `-d` saves
+  colour-interpolated triangle, a blended texture, depth test, and a wide
+  texture whose tiled layout is bank-swizzled.  `-d` saves
   each scene as `/data/local/tmp/gltestN.ppm`.  Build with the NDK
   (`aarch64-linux-android23-clang -O2 -o gltest gltest.c -lEGL -lGLESv2`),
   push to `/data/local/tmp` and run; it should print `PASS`.
@@ -96,15 +97,15 @@ From traces of the blob (Mesa's a4xx.xml is the reference for the rest):
   `RB_DEPTH_CLEAR`.
 - Tiled textures and render targets (`TEX_CONST_0.TILED`, MRT tile mode 3):
   2 KiB macrotiles of 128 bytes by 16 rows, row-major over the pitch, made
-  of 4x4-texel blocks in an order per texel size (`a4_tiled_offset()`).
+  of 4x4-texel blocks in an order per texel size; rows of 16 or more
+  macrotiles swap macrotiles between rows (`x ^ 8 * (y & 1)`, and
+  `^ 16 * (y >> 1 & 1)` for multiples of 32) (`a4_tiled_offset()`).
   Compressed textures stay linear.
 - Fragment shader varying locations start at VPC location 8.
 - The cat5 shadow flag is bit 50; every sampler carries LEQUAL.
 
 ## Not done
 
-- Intermittently (seen in 1 of 5 boots) the UI's text renders with rows
-  missing from the glyphs; not yet tracked down.
 
 - Speed: no caching of shaded vertices, no JIT; the interpreter dominates.
 - Binning: visibility streams are not produced; draws run in every bin.

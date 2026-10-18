@@ -6,6 +6,8 @@
  *   2. a colour-interpolated triangle
  *   3. a textured quad (RGBA8888, nearest and linear) blended over it
  *   4. depth test: two overlapping quads, the nearer one drawn first
+ *   5. a wide texture (2048x64 RGBA: the blob tiles it, and its rows of
+ *      macrotiles are bank-swizzled), sampled in every row of macrotiles
  *
  * Build (NDK r27, API 23):
  *   aarch64-linux-android23-clang -O2 -o gltest gltest.c -lEGL -lGLESv2
@@ -246,6 +248,55 @@ int main(int argc, char **argv)
         probe("depth: far quad around it", 20, 20, 255, 0, 255, 2);
         scene_done(4);
         glDisable(GL_DEPTH_TEST);
+    }
+
+    /* 5: a wide texture; texel (x, y) = (x & 255, y * 4, (x >> 8) * 32) */
+    {
+        enum { TW = 2048, TH = 64 };
+        static unsigned char tex[TW * TH * 4];
+        static const float pos[] = { -1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0 };
+        static const float uv[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
+        static const int at[][2] = { { 3, 2 }, { 101, 70 }, { 200, 130 },
+                                     { 33, 199 }, { 250, 250 }, { 128, 100 } };
+        GLuint t, p;
+
+        for (int y = 0; y < TH; y++) {
+            for (int x = 0; x < TW; x++) {
+                unsigned char *q = tex + (y * TW + x) * 4;
+                q[0] = x & 255;
+                q[1] = y * 4;
+                q[2] = (x >> 8) * 32;
+                q[3] = 255;
+            }
+        }
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TW, TH, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        p = program(
+            "attribute vec4 pos; attribute vec2 attr; varying vec2 uv;\n"
+            "void main() { gl_Position = pos; uv = attr; }\n",
+            "precision highp float; varying vec2 uv; uniform sampler2D t;\n"
+            "void main() { gl_FragColor = texture2D(t, uv); }\n");
+        glUseProgram(p);
+        glUniform1i(glGetUniformLocation(p, "t"), 0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, pos);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, uv);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        for (int i = 0; i < 6; i++) {
+            /* pixel (px, py) samples texel (px * 8 + 4, py / 4) */
+            int px = at[i][0], py = at[i][1];
+            int tx = px * 8 + 4, ty = py / 4;
+            char what[40];
+
+            snprintf(what, sizeof(what), "wide texture (%d,%d)", tx, ty);
+            probe(what, px, py, tx & 255, ty * 4, (tx >> 8) * 32, 1);
+        }
+        scene_done(5);
     }
 
     if (argc > 1) {

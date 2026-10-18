@@ -9,6 +9,7 @@
  *   aarch64-linux-android23-clang -O2 -o textile textile.c -lEGL -lGLESv2
  * Run: textile [width height [format [seconds]]]   format: rgba (the
  * default), la (GL_LUMINANCE_ALPHA, x and y), l (GL_LUMINANCE, x + 3y),
+ * lm (GL_LUMINANCE, a byte per macrotile-sized area: x / 128 and y / 16),
  * h (RGBA half float: the 16-bit x and y as raw bits), f (RGBA float, x
  * and y as raw bits), etc1 (ETC1 blocks
  * holding their block x and y in the first two bytes)
@@ -35,8 +36,9 @@ int main(int argc, char **argv)
     int h = argc > 2 ? atoi(argv[2]) : 256;
     const char *fmt = argc > 3 ? argv[3] : "rgba";
     int wait = argc > 4 ? atoi(argv[4]) : 30;
+    int lm = !strcmp(fmt, "lm");
     GLenum glfmt = !strcmp(fmt, "la") ? GL_LUMINANCE_ALPHA :
-                   !strcmp(fmt, "l") ? GL_LUMINANCE : GL_RGBA;
+                   !strcmp(fmt, "l") || lm ? GL_LUMINANCE : GL_RGBA;
     int half = !strcmp(fmt, "h"), etc1 = !strcmp(fmt, "etc1");
     int fl = !strcmp(fmt, "f");
     int cpp = fl ? 16 : half ? 8 : glfmt == GL_RGBA ? 4 :
@@ -86,6 +88,8 @@ int main(int argc, char **argv)
             } else if (cpp == 2) {
                 q[0] = x;
                 q[1] = y;
+            } else if (lm) {
+                q[0] = (x >> 7) * 16 + (y >> 4) * 3 + (x & 1);
             } else {
                 q[0] = x + 3 * y;
             }
