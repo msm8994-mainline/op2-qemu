@@ -3,9 +3,11 @@
 The stock OxygenOS userspace (the Adreno blob: EGL, GLES 1-3.1) runs on an
 emulated Adreno 430: the boot animation, surfaceflinger's composition, the
 apps and 3D all render on it, and the MDP scans the result out to the panel.
-Everything runs in software on the host, so it is slow: the UI is sluggish
-enough for "isn't responding" dialogs, and the 3D test app below runs at
-2-5 fps.
+Everything runs in software on the host, yet fast enough for the UI:
+scrolling Settings runs at 55-57 fps (most frames on vsync), the 3D
+test app below at 60.  The guest CPU (TCG) is the slow part now: boot
+takes about 4 minutes and still shows a "system isn't responding" dialog
+on the way.
 
 The QEMU side (`src/qemu/hw/arm/oneplus2`, developed on the `gpu` branch):
 
@@ -68,9 +70,16 @@ QMP (`tools/qmon.py qmp.sock '...'`):
 
 - `qom-set /machine/gpu trace FILE` (`""` stops): every CP packet, shader
   disassembly, texture descriptors, each draw (pixels written, VS outputs,
-  first vertex) and resolve (mode, destination and its physical address,
-  the TTBR0 it ran under).  Traces grow by tens of MB per second of UI.
-- `qom-get /machine/gpu status`: the CP's state, draw and pixel counts.
+  first vertex, the FS's hash, blending and the draw's time) and resolve
+  (mode, destination and its physical address, the TTBR0 it ran under).
+  Traces grow by tens of MB per second of UI, and slow it down.
+- `qom-get /machine/gpu status`: the CP's state, draw and pixel counts,
+  and wall times in ms: draws, of them rasterizing (and in how many
+  flushes), resolves, vertex shading, program lookups; CP stalls.
+- `qom-set /machine timeline FILE` (`""` stops): one line per device event
+  with the host time in ms: GPU kicks, runs and idles, timestamps (with
+  the counters above), MDP starts and dones, vsync.  Shows where a frame
+  waits: on the app, the GPU or the display.
 - `qom-set /machine/gpu dump "VA LEN FILE [TTBR0]"` (hex): GPU memory as
   the GPU sees it, or through another process's page table (TTBR0 from the
   trace).  HMP's argument parsing splits on spaces, so set it through QMP
@@ -81,6 +90,43 @@ QMP (`tools/qmon.py qmp.sock '...'`):
 For a hung guest, `gdbserver` in the monitor and `thread apply all bt`
 against `wt/run-display/vmlinux.elf` (symbols recovered from the stock
 kernel with vmlinux-to-elf) shows where each core is.
+
+## Performance
+
+Where a UI frame's time goes (Settings scrolling, on a 20-thread host):
+the GPU is busy about 10 ms of it (rasterizing 5, resolves 2, vertex
+shading 1.5), the MDP composition 2-3 ms on its own threads, and most of
+the rest is the app's render thread issuing GL calls in the guest.
+
+What keeps it there (`msm_adreno4xx_draw.c`, `msm8994_mdss.c`):
+
+- Draws rasterize on host threads, `nprocs - 8` of them (at least half the
+  host's, at most 16), in rows of 4x4 blocks; a draw only wakes as many as
+  its area is worth.  The CP thread is one of them.
+- Fragment shaders made only of movs from constants (the solid fills,
+  which cover nearly all of the UI's pixels) run once a draw, and fill
+  opaque 8-bit GMEM targets block by block without shading.
+- 8-bit RGBA targets are blended and written as bytes; resolves copy and
+  clear whole rows.
+- The interpreter runs the float ALU ops on all 16 lanes at once and
+  follows one program counter while the lanes agree.
+- The MDP mixer composes on host threads, with integer blending for the
+  usual blend ops.
+
+Builds with QEMU's hardening flags turned off run about 5% faster; for
+measuring, a second build directory works:
+
+```bash
+cd src/qemu && mkdir build-fast && cd build-fast
+../configure --target-list=aarch64-softmmu \
+    --extra-cflags='-ftrivial-auto-var-init=uninitialized -fzero-call-used-regs=skip'
+```
+
+Measuring: `dumpsys gfxinfo PACKAGE framestats` in the guest (Android's
+own frame timings), the GPU counters in `qom-get /machine/gpu status`
+and the timeline (below), and `perf record -e cpu-clock` around QEMU
+(QEMU's threads are named: `adreno-cp`, `adreno-raster`, `mdss-compose`,
+`CPU n/TCG`).
 
 ## What the blob does that the register docs don't say
 
@@ -107,7 +153,8 @@ From traces of the blob (Mesa's a4xx.xml is the reference for the rest):
 ## Not done
 
 
-- Speed: no caching of shaded vertices, no JIT; the interpreter dominates.
+- Speed: no caching of shaded vertices across bins, no JIT: textured and
+  text shaders still go through the interpreter for every pixel.
 - Binning: visibility streams are not produced; draws run in every bin.
 - Not verified against the phone: mipmapped tiled textures, MSAA, GLES 3
   features beyond what the UI uses (transform feedback, instancing paths),
