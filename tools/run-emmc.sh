@@ -10,6 +10,9 @@ RUNDIR=${RUNDIR:-$TOP/images}
 # overlay on it (EMMC=... picks another image, raw or qcow2)
 EMMC=${EMMC:-$TOP/images/emmc-main.qcow2}
 case "$EMMC" in *.qcow2) FMT=qcow2 ;; *) FMT=raw ;; esac
+# relative paths are the caller's
+EMMC=$(realpath "$EMMC")
+[ -n "$KERNEL" ] && KERNEL=$(realpath "$KERNEL")
 cd "$RUNDIR" || exit 1
 [ -d pmic ] || ln -s "$TOP/images/pmic" pmic
 rm -f uart.log qemu.log serial.sock qmp.sock

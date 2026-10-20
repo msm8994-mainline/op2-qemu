@@ -48,7 +48,17 @@ an emulated core, QDSP6 in a second qemu-system-hexagon process).
     `QEMU_EXTRA` as for run-dev.sh.  `qmp.sock` in the run dir takes QMP
     (`tools/qmon.py <sock> 'screendump x.ppm'`, `tools/touch.py`).
 - Keys: PgUp/PgDn volume, F12/End power, Esc back, F1 recents, Home home;
-  the mouse is the touchscreen.
+  F5/F6/F7 alert slider top/middle/bottom (it starts in the middle), F8
+  closes or opens a cover on the hall sensor; the mouse is the
+  touchscreen.
+- The VL6180 laser focus sensor ranges a target `distance` mm away
+  (default 300): `tools/qmon.py images/qmp.sock 'qom-set /machine/vl6180
+  distance 120'`.  On stock OxygenOS only the camera stack may use it (its
+  sysfs controls and input node have their own SELinux types, and adbd
+  cannot run as root on this user build), so the ranging is not exercised
+  until the camera is modelled.  Its calibration (the phone's offset 11,
+  cross-talk 15) is in the `param` partition (sid 5, offsets 24 and 28),
+  which is not in the OTA: the emulator reads 0.
 
 ## Ground truth sources (read-only; never write to the phone)
 
