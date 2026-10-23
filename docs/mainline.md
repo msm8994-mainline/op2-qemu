@@ -1,0 +1,95 @@
+# Android on a mainline kernel (`-M oneplus2`)
+
+Goal: LineageOS on a mainline Linux kernel booting to the launcher on the
+emulated OnePlus 2, with the same machine model the stock 3.10 OxygenOS runs
+on.  Where a mainline driver uses the hardware differently from the
+downstream one, the model is fixed to behave like the real hardware for
+both; nothing is special-cased for mainline.
+
+## Sources
+
+- Kernel: [Android4Lumia950/linux](https://github.com/Android4Lumia950/linux)
+  `master` (7.3-rc2), mainline with MSM8994/8992 work for the Lumia 950/XL
+  ("octagon"): PMI8994 SMBCHG and fuel gauge, GPU supplies and clocks,
+  ADSP remoteproc, sound.  Upstream already has the SoC: `msm8994.dtsi`
+  (RPM over SMD, SMEM/SMP2P, SPMI, TLMM, GCC/MMCC, SDHCI, BLSP UART/I2C/SPI
+  with BAM, DWC3, MDP5 + DSI with the 20nm PHY, Adreno 430 + its IOMMU,
+  OCMEM, interconnects, ADSP), and boards to crib from (Lumia octagon, Nexus
+  6P angler, Sony kitakami, LG bullhead/h815, Xiaomi libra).
+- Android: LineageOS 23.2 with the mainline device trees:
+  - [device/mainline/qcom-common](https://github.com/LineageOS/android_device_mainline_qcom-common)
+    (per-SoC `soc/<soc>/` board/product/init; mesa, swiftshader, USB gadget
+    and boot HAL options; rmtfs, pd-mapper, tqftpserv, hexagonrpcd),
+    `device/mainline/common`, `hardware/mainline/qcom`,
+    `kernel/mainline/configs` (defconfig fragments), `external/tinyhal`.
+  - [device/xiaomi/mi89xx-mainline](https://github.com/LineageOS/android_device_xiaomi_mi89xx-mainline)
+    as the model of a device on top of them: kernel source + DTB list +
+    config fragments + modprobe lists + fstab + init + overlays.
+  - The OnePlus 2 tree for 23.2 (3.10 kernel):
+    [device_oneplus_oneplus2](https://github.com/davigamer987/device_oneplus_oneplus2/tree/lineage-23.2),
+    [vendor_oneplus_oneplus2](https://github.com/davigamer987/vendor_oneplus_oneplus2/tree/lineage-22.2)
+    for partitions, overlays, properties and firmware.
+
+## Plan
+
+1. Kernel (built on the build server, `~/op2-mainline/linux`, clang):
+   - `arch/arm64/boot/dts/qcom/msm8994-oneplus-oneplus2.dts` from
+     `msm8994.dtsi` plus the OnePlus 2's board: memory map, PM8994/PMI8994
+     regulators, eMMC on SDCC1... as the stock DT has them
+     (`op2-src/fw/boot/dtb11.dts`, `phone/live.dts`): UART2 on 0xf991e000
+     (ttyMSM0), SDHCI 0xf9824900, BLSP1 QUP I2C 2 (S3320 touch, TPS65132)
+     and 6 (S1302 keys, VL6180), gpio-keys (volume, hall), the alert slider,
+     the JD35695 command-mode DSI panel, Adreno 430, DWC3.
+   - Boot it in the emulator with `-kernel` (the machine's LK hand-off) to an
+     initramfs shell on the serial console, then fix what the models do
+     differently from the hardware.
+2. Android (`~/op2-mainline/lineage`, LineageOS 23.2): add `soc/msm8994` to
+   qcom-common and a `device/oneplus/oneplus2-mainline` modelled on
+   mi89xx-mainline, with Mesa freedreno for the Adreno 430.  Build lean
+   (no gapps); bring back boot/system/vendor images only.
+3. Run: the emulator stays on the workstation (the server has no QEMU build
+   dependencies and no root to install them); a new eMMC image built by
+   `tools/op2_mkemmc.py` from the Lineage images, used through a qcow2
+   overlay.
+
+QEMU changes go on the `mainline` branch (worktree `wt/mainline`).
+
+## Status
+
+Kernel tree on the build server: `~/op2-mainline/linux`, branch
+`oneplus2` (on Android4Lumia950 `master`, `eb871dc826`); built by
+`~/op2-mainline/op2-build.sh` (arm64 defconfig with the non-Qualcomm
+platforms off plus `op2.config`, AOSP clang r522817).
+
+Works (`tools/run-mainline.sh boot.img`, the test initramfs in
+`~/op2-mainline/initramfs`):
+
+- all 8 CPUs (PSCI: the OnePlus 2's TZ, `tz.mbn`, has the PSCI function
+  IDs as the upstream dtsi's `enable-method = "psci"` expects; the machine
+  answers the calls the TZ model does not claim through QEMU's PSCI),
+  serial console, RPM (SMD clocks, power domains, regulators), SPMI PMICs,
+  eMMC (the real GPT's 43 partitions), touch (RMI4), volume/power keys,
+  the hall sensor;
+- display: msm DRM, MDP5 1.9 in command mode, DSI 6G with the 20nm PHY,
+  the JD35695 panel (new driver, `drm/panel/panel-jdi-jd35695.c`), the
+  framebuffer console on it;
+- the Adreno 430 initialises (CP init through the IOMMU).
+
+Model fixes this needed (branch `mainline`), each matching the hardware
+for both kernels: the UART DM v1.4 deprecated register offsets; voted
+PLLs in FSM vote mode with LOCK_DET; RPM ACKs in the firmware's format;
+the MDP's IOMMU as the full SMMU v1 (64-bit TTBR, LPAE); DSI_VERSION at
+0x1f4.
+
+Kernel fixes: the Lumia's dual-LM command mode patch made every MSM8994
+DSI command mode interface dual-LM; it now needs a slave DSI encoder.
+
+Notes:
+- LK puts a 64-bit kernel at 0x80000 and the DTB at 0x2000000 without
+  checking that they overlap: the decompressed Image must stay under
+  31.5 MB (the machine warns), so most drivers are modules.
+- Open: SDHCI's power IRQ wait times out once and asks for a 3.3 V I/O
+  level on a 1.8 V rail; the S3320 model has no F12 register descriptors
+  (mainline's RMI4 driver reads them; to be read off the phone).
+- Android: LineageOS 23.2 synced in `~/op2-mainline/lineage` (local
+  manifest `op2-mainline.xml`).
