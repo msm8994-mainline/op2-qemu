@@ -93,3 +93,34 @@ Notes:
   (mainline's RMI4 driver reads them; to be read off the phone).
 - Android: LineageOS 23.2 synced in `~/op2-mainline/lineage` (local
   manifest `op2-mainline.xml`).
+
+## Android (LineageOS 23.2)
+
+- `device/mainline/qcom-common` (branch `oneplus2`): `soc/msm8994` as
+  qcom-common's docs/ADDING_A_SOC.md asks (`msm8994` mapped in
+  `optional/options.mk`, listed in `soc/README.md`): arm64 A53+A57, the
+  boot device `soc@0/f9824900.mmc`, the stock LK's boot image (v0,
+  `Image.gz-dtb`, base 0, 4 KiB pages), `linux_firmware_qcom-a420`,
+  `msm_drm_quirks` (sets the OpenGL ES version from the GPU id).  Modem
+  services stay off until the modem runs under mainline.
+- `device/oneplus/oneplus2_mainline` (own git repo): modelled on
+  `mi89xx-mainline`; the OnePlus 2's own GPT (vendor in system, 2.5 GiB),
+  first stage mount of system as root, msm/panel/WLED as vendor modules,
+  Mesa freedreno (`TARGET_GRAPHICS := mesa`; no Vulkan: Mesa has none
+  below a6xx), `TARGET_INITIAL_BRINGUP` (permissive, console as root).
+- Kernel: the Android patches the mainline device trees list (configfs
+  gadget uevent for USB/adb, memfd-ashmem shim for the codecs).
+- Build: `~/op2-mainline/lineage-build.sh`
+  (`lineage_oneplus2_mainline-bp4a-userdebug`).
+
+Graphics: the stock Adreno blob (V@258, 2017: OpenGL ES 3.2 + AEP,
+Vulkan 1.0) needs the downstream KGSL kernel driver and Qualcomm's
+gralloc/ION; under mainline the choice is Mesa freedreno or SwiftShader.
+
+## Model accuracy to check against the stock kernel
+
+Android4Lumia950's A430 bring-up found on real hardware: (1) TZ's IOMMU
+secure configuration call (SCM 18) with GX off returns -EINVAL and the
+SoC takes an SError, so the GPU must not runtime-suspend; (2) the first
+GPU buffer at IOVA 16 MiB takes a permission fault.  The TZ and SMMU
+models reproduce neither yet.
