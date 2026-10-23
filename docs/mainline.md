@@ -119,11 +119,12 @@ Notes:
   (`~/op2-mainline/pylib`) and `ALLOW_NINJA_ENV`.
   `~/op2-mainline/pack-images.sh` unsparses system; then
   `tools/op2_lineage_emmc.sh images/lineage` makes `images/emmc-lineage.img`
-  for a qcow2 overlay.
+  for a qcow2 overlay.  After a kernel change, build `systemimage` again
+  on its own (or delete `system.img` first): the system image does not
+  depend on the kernel module install and can be packed with the old
+  modules ("disagrees about version of symbol module_layout").
 
-Boot so far: init, first stage mount of system, FBE on /data, the vendor
-modules, SurfaceFlinger on drm_hwcomposer + minigbm, the boot animation on
-the panel.  Fixes it took:
+Fixes it took to boot:
 - kernel 7.3's `validate_fs_switch()` reset init's shared `fs_struct` to
   nullfs when PID 1's root changed (first stage → system): init's property
   thread then saw no `/sys/fs/selinux`, every property set failed and init
@@ -142,22 +143,28 @@ the panel.  Fixes it took:
   handles); and the importer took every FD as a plane, but gralloc4
   handles end with a metadata FD.  Both fixed (branches `oneplus2` in
   `device/mainline/common` and `hardware/mainline/common`).
+- userdata must be `latemount` (as mi89xx-mainline has it): mounted in the
+  early `mount_all` pass, the late pass mounts nothing and init sets
+  `ro.crypto.state=unsupported`; the framework then takes CE storage as
+  always unlocked and never unlocks it, which only works on the first
+  boot (vold unlocks a new user itself).  Every later boot failed to
+  prepare app data, wiped the DE app directories and crash-looped on
+  LineageSettingsProvider.
+- `CONFIG_ANON_VMA_NAME` (bionic and ART name their mappings).
 
-With those, LineageOS boots to the setup wizard and the launcher
-(`sys.boot_completed=1` after about 7 minutes of emulated boot), drawn by
-Mesa freedreno on the Adreno 430 model.  Open:
-- SurfaceFlinger's client composition comes out partly wrong on the
-  Adreno model (status bar mirrored and misplaced over the launcher,
-  black areas): a GPU model fidelity problem with Mesa's command
-  streams (the model was written against KGSL's); CP_SET_BIN (hardware
-  binning) is not interpreted.
+With those, LineageOS boots to the setup wizard and the launcher, drawn
+by Mesa freedreno on the Adreno 430 model, and boots again from the same
+data (`sys.boot_completed=1` after about 17 minutes on the first boot,
+10 on later ones); adb works.  Open:
+- Some frames during transitions come out wrong on the Adreno model
+  (status bar mirrored or misplaced, black areas); the settled screens
+  are right.  CP_SET_BIN (hardware binning) is not interpreted.
 - system_server restarts a few times after boot: media.extractor aborts
   (UBSan, `channels * blocksizes[1]` in Tremolo's `res_unpack`, so the
   Vorbis identification header was not parsed) while system_server's
   sound loading waits on it, and system_server aborts in turn.
 - Bluetooth: the default HAL has no controller, so the Bluetooth app
-  crash-loops; media.extractor trips a UBSan overflow in the Vorbis
-  extractor on one of the bundled sounds.
+  crash-loops.
 
 Graphics: the stock Adreno blob (V@258, 2017: OpenGL ES 3.2 + AEP,
 Vulkan 1.0) needs the downstream KGSL kernel driver and Qualcomm's
