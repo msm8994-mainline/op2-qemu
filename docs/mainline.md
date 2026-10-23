@@ -79,7 +79,9 @@ Model fixes this needed (branch `mainline`), each matching the hardware
 for both kernels: the UART DM v1.4 deprecated register offsets; voted
 PLLs in FSM vote mode with LOCK_DET; RPM ACKs in the firmware's format;
 the MDP's IOMMU as the full SMMU v1 (64-bit TTBR, LPAE); DSI_VERSION at
-0x1f4.
+0x1f4; SDCC5 UHS-I and 1.8 V eMMC signalling; UART breaks; DWC3 "No
+Response Update Transfer" (mainline starts bulk endpoints on an empty TRB
+and only updates them that way: without it adb stays offline).
 
 Kernel fixes: the Lumia's dual-LM command mode patch made every MSM8994
 DSI command mode interface dual-LM; it now needs a slave DSI encoder.
@@ -111,7 +113,51 @@ Notes:
 - Kernel: the Android patches the mainline device trees list (configfs
   gadget uevent for USB/adb, memfd-ashmem shim for the codecs).
 - Build: `~/op2-mainline/lineage-build.sh`
-  (`lineage_oneplus2_mainline-bp4a-userdebug`).
+  (`lineage_oneplus2_mainline-bp4a-userdebug`, `WITH_ADB_INSECURE=true`:
+  Lineage's userdebug is otherwise `ro.debuggable=0`, which leaves adb out
+  of `persist.sys.usb.config`); Mesa's host side needs python mako
+  (`~/op2-mainline/pylib`) and `ALLOW_NINJA_ENV`.
+  `~/op2-mainline/pack-images.sh` unsparses system; then
+  `tools/op2_lineage_emmc.sh images/lineage` makes `images/emmc-lineage.img`
+  for a qcow2 overlay.
+
+Boot so far: init, first stage mount of system, FBE on /data, the vendor
+modules, SurfaceFlinger on drm_hwcomposer + minigbm, the boot animation on
+the panel.  Fixes it took:
+- kernel 7.3's `validate_fs_switch()` reset init's shared `fs_struct` to
+  nullfs when PID 1's root changed (first stage → system): init's property
+  thread then saw no `/sys/fs/selinux`, every property set failed and init
+  hung in `wait_for_coldboot_done`.  Patched to only warn.
+- `vendor/lineage` `kernel.mk`: with vendor inside system the vendor
+  module list needs the `vendor/` prefix.
+- fstab: system mounts at `/system` (system-as-root), not `/`.
+- No metadata partition in the GPT: aconfigd keeps flag storage in
+  `/metadata/aconfig` only, so without it every runtime flag reads false,
+  `android.permission.RANGING` is never defined and system_server dies in
+  `AppOpService`.  `/metadata` is a tmpfs mounted `on fs`.
+- The bring-up composer (`drmfb`, `TARGET_INITIAL_BRINGUP`) could not
+  import a single buffer, so the panel kept showing fbcon:
+  `device/mainline/common` only built its minigbm importer for
+  `TARGET_GRAPHICS_ALLOCATOR_HAL=minigbm`, not `minigbm-upstream` (same
+  handles); and the importer took every FD as a plane, but gralloc4
+  handles end with a metadata FD.  Both fixed (branches `oneplus2` in
+  `device/mainline/common` and `hardware/mainline/common`).
+
+With those, LineageOS boots to the setup wizard and the launcher
+(`sys.boot_completed=1` after about 7 minutes of emulated boot), drawn by
+Mesa freedreno on the Adreno 430 model.  Open:
+- SurfaceFlinger's client composition comes out partly wrong on the
+  Adreno model (status bar mirrored and misplaced over the launcher,
+  black areas): a GPU model fidelity problem with Mesa's command
+  streams (the model was written against KGSL's); CP_SET_BIN (hardware
+  binning) is not interpreted.
+- system_server restarts a few times after boot: media.extractor aborts
+  (UBSan, `channels * blocksizes[1]` in Tremolo's `res_unpack`, so the
+  Vorbis identification header was not parsed) while system_server's
+  sound loading waits on it, and system_server aborts in turn.
+- Bluetooth: the default HAL has no controller, so the Bluetooth app
+  crash-loops; media.extractor trips a UBSan overflow in the Vorbis
+  extractor on one of the bundled sounds.
 
 Graphics: the stock Adreno blob (V@258, 2017: OpenGL ES 3.2 + AEP,
 Vulkan 1.0) needs the downstream KGSL kernel driver and Qualcomm's
