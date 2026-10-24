@@ -64,9 +64,10 @@ platforms off plus `op2.config`, AOSP clang r522817).
 Works (`tools/run-mainline.sh boot.img`, the test initramfs in
 `~/op2-mainline/initramfs`):
 
-- all 8 CPUs (PSCI: the OnePlus 2's TZ, `tz.mbn`, has the PSCI function
-  IDs as the upstream dtsi's `enable-method = "psci"` expects; the machine
-  answers the calls the TZ model does not claim through QEMU's PSCI),
+- all 8 CPUs, through lk2nd (see "On the phone"): the OnePlus 2 TZ has
+  no PSCI and answers every PSCI and SMCCC call with -2, as the machine now
+  does too; booted with `BOOTLOADER=lk` the real LK starts lk2nd, which
+  starts the cores,
   serial console, RPM (SMD clocks, power domains, regulators), SPMI PMICs,
   eMMC (the real GPT's 43 partitions), touch (RMI4), volume/power keys,
   the hall sensor;
@@ -169,6 +170,37 @@ data (`sys.boot_completed=1` after about 17 minutes on the first boot,
 Graphics: the stock Adreno blob (V@258, 2017: OpenGL ES 3.2 + AEP,
 Vulkan 1.0) needs the downstream KGSL kernel driver and Qualcomm's
 gralloc/ION; under mainline the choice is Mesa freedreno or SwiftShader.
+
+## On the phone
+
+Tested on a real OnePlus 2 (bootloader unlocked, TWRP in recovery), flashed
+with fastboot from the host it is plugged into.  No UART: a dying kernel
+leaves its console in ramoops at 0xac000000 laid out as TWRP's kernel lays
+it out (4 KiB records, 256 KiB console, 4 KiB ftrace and pmsg), so
+`/sys/fs/pstore` in TWRP shows it; once Android is up,
+`/vendor/bin/bringup-log.sh` copies dmesg, logcat, properties, CPU, deferred
+probe and USB state to `/cache/mainline-log` every 20 s and runs
+`/cache/mainline-hook.sh` if present (put there from TWRP: no rebuild).
+
+What the emulator did not show, and the fixes:
+- the GPU IOMMU attach programmed its context bank (and called TZ) with
+  GX off: SoC hang 3.6 s into boot.  qcom_iommu now only sets the domain
+  up in memory when the SMMU cannot resume; resume restores it.
+- VDD_GFX (PMI8994 S2) was missing from the DTS (mmcc, OCMEM).
+- No PSCI in the TZ: `boot` is lk2nd (first 512 KiB) followed by the boot
+  image (`~/op2-mainline/pack-lk2nd.sh`).  lk2nd (branch `oneplus2` in
+  `external/lk2nd`) powers the cores up with the vendor sequence (cluster
+  L2 rail and power, ACC head switch and clamps, L2 SPM, LDO, Q2S) and
+  parks them in `spin-table@6100000`; the DTS describes the CPU ACCs.
+  Without Q2S = 0x2 a core that enters WFI never wakes up again.
+- The UART console slowed the boot sixfold; the cmdline has none now.
+- USB: no mainline driver for the 28 nm HS PHY.  Its LDOs (L6, L24) and
+  clocks (PHY sleep, AHB2PHY) were turned off as unused, and its QSCRATCH
+  setup (init, parameter override, external VBUS valid with the D+
+  pull-up) was missing; the dwc3 qcom glue does it now for MSM8994.  A
+  kernel that suspended the PHY before a warm reset (TWRP's) leaves it
+  powered down under its USB2PHY CSRs (0xf9b3a000): the glue powers it up
+  and hands it back to QSCRATCH first.
 
 ## Model accuracy to check against the stock kernel
 
