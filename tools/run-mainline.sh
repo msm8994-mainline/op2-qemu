@@ -23,9 +23,11 @@ rm -f uart.log qemu.log serial.sock qmp.sock
 [ -n "$ADB_PORT" ] && QEMU_EXTRA="-chardev socket,id=adb,host=127.0.0.1,port=$ADB_PORT,server=on,wait=off,nodelay=on -global msm-dwc3.adb=adb $QEMU_EXTRA"
 # QEMU option values escape commas by doubling them
 CMDLINE=$(printf '%s' "earlycon=msm_serial_dm,0xf991e000 console=ttyMSM0,115200n8 $APPEND" | sed 's/,/,,/g')
+# the machine runs aboot only without -kernel: then boot.img is not used
+[ "${BOOTLOADER:-none}" = lk ] && KERNEL= || KERNEL="-kernel $BOOTIMG"
 exec timeout "${2:-120}" "$QEMU" \
     -M "oneplus2,bootloader=${BOOTLOADER:-none},cmdline=$CMDLINE" \
-    -kernel "$BOOTIMG" \
+    $KERNEL \
     -drive if=sd,format=$FMT,file="$EMMC" \
     -display none -chardev socket,id=ser0,path=serial.sock,server=on,wait=off,logfile=uart.log \
     -serial chardev:ser0 -monitor none -qmp unix:qmp.sock,server=on,wait=off \
